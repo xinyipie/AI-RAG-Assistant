@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 知识库 RAG 助手</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; background-color: #f4f4f9; }
+        .container { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .section { margin-bottom: 30px; border-bottom: 1px solid #eee; padding-bottom: 20px; }
+        input[type="text"] { width: 80%; padding: 10px; border: 1px solid #ddd; border-radius: 5px; }
+        button { padding: 10px 20px; background-color: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer; }
+        button:hover { background-color: #0056b3; }
+        #chat-history { height: 300px; overflow-y: auto; border: 1px solid #ddd; padding: 15px; margin-top: 10px; background: #fafafa; border-radius: 5px; }
+        .msg { margin-bottom: 15px; }
+        .user-msg { color: #007bff; font-weight: bold; }
+        .ai-msg { color: #28a745; font-weight: bold; }
+        .sources { margin-top: 8px; padding-left: 12px; color: #555; font-size: 0.9em; border-left: 3px solid #ddd; }
+        .source-item { margin-top: 4px; }
+        #status { font-size: 0.9em; color: #666; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🤖 AI RAG 知识库助手</h1>
+
+    <!-- 上传部分 -->
+    <div class="section">
+        <h3>第一步：上传知识库文档 (.txt/.pdf)</h3>
+        <input type="file" id="fileInput" accept=".txt,.pdf">
+        <button onclick="uploadFile()">上传并建立索引</button>
+        <div id="status"></div>
+    </div>
+
+    <!-- 问答部分 -->
+    <div class="section">
+        <h3>第二步：针对文档提问</h3>
+        <div id="chat-history"></div>
+        <div style="margin-top: 15px;">
+            <input type="text" id="questionInput" placeholder="输入你的问题...">
+            <button onclick="askQuestion()">提问</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API_BASE = "http://127.0.0.1:8000";
+
+    // 上传文件逻辑
+    async function uploadFile() {
+        const fileInput = document.getElementById('fileInput');
+        if (!fileInput.files[0]) {
+            alert("请先选择一个文件");
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append("file", fileInput.files[0]);
+
+        document.getElementById('status').innerText = "正在上传并处理，请稍候...";
+
+        try {
+            const response = await fetch(`${API_BASE}/upload`, {
+                method: "POST",
+                body: formData
+            });
+            const data = await response.json();
+            document.getElementById('status').innerText = data.chunks
+                ? `${data.message}，文档类型：${data.doc_type}`
+                : data.message;
+            alert("上传成功！现在可以开始提问了。");
+        } catch (error) {
+            console.error(error);
+            document.getElementById('status').innerText = "上传失败，请检查后端服务";
+        }
+    }
+
+    // 提问逻辑
+    async function askQuestion() {
+        const questionInput = document.getElementById('questionInput');
+        const question = questionInput.value;
+        if (!question) return;
+
+        const chatHistory = document.getElementById('chat-history');
+        
+        // 显示用户问题
+        appendMessage(`<span class="user-msg">我:</span> ${escapeHtml(question)}`);
+        questionInput.value = "";
+
+        const formData = new FormData();
+        formData.append("question", question);
+
+        try {
+            const response = await fetch(`${API_BASE}/chat`, {
+                method: "POST",
+                body: formData
+            });
+            const data = await response.json();
+            const sourcesHtml = renderSources(data.sources || []);
+            appendMessage(`<span class="ai-msg">AI:</span> ${escapeHtml(data.reply)}${sourcesHtml}`);
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+        } catch (error) {
+            console.error(error);
+            appendMessage(`<span style="color:red">系统错误，请检查后端</span>`);
+        }
+    }
+
+    function appendMessage(html) {
+        const chatHistory = document.getElementById('chat-history');
+        const div = document.createElement('div');
+        div.className = 'msg';
+        div.innerHTML = html;
+        chatHistory.appendChild(div);
+    }
+
+    function renderSources(sources) {
+        if (!sources.length) return "";
+        const items = sources.map(source => {
+            const page = source.page ? `，第 ${source.page} 页` : "";
+            return `<div class="source-item">[${source.id}] ${escapeHtml(source.source)}${page}</div>`;
+        }).join("");
+        return `<div class="sources">${items}</div>`;
+    }
+
+    function escapeHtml(value) {
+        return String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+    }
+
+    // 回车键提问
+    document.getElementById('questionInput').addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') askQuestion();
+    });
+</script>
+
+</body>
+</html>
